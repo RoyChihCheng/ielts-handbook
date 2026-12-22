@@ -19,7 +19,7 @@ const ICON = { say: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6
 
 // ── 對答案 ──
 const norm = s => s.toLowerCase().replace(/[’‘]/g, "'").replace(/[‐‑–-]/g, ' ').replace(/[.,!?]+$/, '').replace(/\s+/g, ' ').trim();
-const accepts = key => key.split(' / ').flatMap(k => { const inner = [...k.matchAll(/\(([^)]+)\)/g)].map(m => m[1]).filter(x => /^[A-Z]{2,}$/.test(x)); return [k.replace(/\([^)]*\)/g, ' '), k.replace(/[()]/g, ''), ...inner]; }).map(norm);
+const accepts = key => key.split(' / ').flatMap(k => { const inner = [...k.matchAll(/\(([^)]+)\)/g)].map(m => m[1]).filter(x => /^[A-Z]{2,}$/.test(x)); return [k, k.replace(/\([^)]*\)/g, ' '), k.replace(/[()]/g, ''), ...inner]; }).map(norm);
 const QT = { TF: { T: 'TRUE', F: 'FALSE', NG: 'NOT GIVEN' }, YN: { Y: 'YES', N: 'NO', NG: 'NOT GIVEN' }, PM: { A: 'A', B: 'B', C: 'C' } };
 const QI = { TF: 'Do the statements agree with the information in the text? Write TRUE, FALSE or NOT GIVEN.', YN: 'Do the statements agree with the views of the writer? Write YES, NO or NOT GIVEN.', PM: 'Which paragraph contains the following information?（同一段可重複選）', MC: 'Choose the correct letter, A, B, C or D.' };
 // 一節的題目攤平成一列；ans/cor 都用字串比對
@@ -28,9 +28,9 @@ function items(s) {
   s.gapans.forEach((a, i) => add({ part: 'A', key: a, show: `${a} ${s.gaps[i]}`, swap: s.swap.includes(i + 1) ? s.swap.map(n => s.gapans[n - 1]) : null }));
   s.q.forEach(q => { const mc = q[0] === 'MC'; add({ part: 'Q', q, key: q[mc ? 6 : 2], show: mc ? q[6] : QT[q[0]][q[2]], why: q[mc ? 7 : 3] }); });
   s.B.forEach((b, i) => add({ part: 'B', b, key: s.bans[i], show: `${s.bans[i]} ${b[1]}` }));
-  s.C.forEach(c => add({ part: 'C', c, key: c[1], show: c[1], text: 1 }));
+  s.C.forEach((c, i) => add({ part: 'C', c, opts: s.copt[i], key: c[1], show: c[1], text: 1 }));
   s.D.forEach(d => add({ part: 'D', d, key: d[2], show: d[2], text: 1 }));
-  s.E.forEach(e => add({ part: 'E', e, show: e[2], self: 1 }));
+  s.E.forEach((e, i) => add({ part: 'E', e, eg: s.eex[i], show: e[2], self: 1 }));
   return out;
 }
 function mark(list, st) {
@@ -87,7 +87,7 @@ function cards(words, title) {
   if (deck.src !== title) { deck = [...words].sort(() => Math.random() - .5); deck.src = title; at = 0; flipped = false; }
   const v = deck[at];
   if (!v) return title + `<div class="box"><p>這一輪 ${deck.length} 張看完了。</p><div class="row"><button class="btn primary" data-act="again">再看一輪</button>${route[0] === 'v' ? `<a class="btn" href="#/v/${route[1]}/do">做這一節的練習</a>` : ''}</div></div>`;
-  return title + `<p class="hint">第 ${at + 1} / ${deck.length} 張。看英文，先在心裡說出中文，再翻面。</p><button class="flash" data-act="flip"><span class="big">${esc(v[0])}</span>${flipped ? `<span class="zh"><small>${esc(v[1])}</small> <b>${esc(v[2])}</b></span><span style="color:var(--teal)">${esc(v[3])}</span><span class="en">${esc(v[5])}</span>` : '<small>點卡片翻面</small>'}</button>
+  return title + `<p class="hint">第 ${at + 1} / ${deck.length} 張。看英文，先在心裡說出中文，再翻面。<span class="keys">鍵盤：← → 換張，空白鍵翻面。</span><span class="touch">左右滑動可以換張。</span></p><div class="deck"><button class="side" data-act="prev" aria-label="上一張" ${at ? '' : 'disabled'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button class="flash" data-act="flip"><span class="big">${esc(v[0])}</span>${flipped ? `<span class="zh"><small>${esc(v[1])}</small> <b>${esc(v[2])}</b></span><span style="color:var(--teal)">${esc(v[3])}</span><span class="en">${esc(v[5])}</span>` : '<small>點卡片翻面</small>'}</button><button class="side" data-act="next" aria-label="下一張"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>
   <div class="row">${canSpeak ? `<button class="btn" data-say="${esc(v[0])}">聽發音</button>` : ''}<button class="btn" data-act="hard">不熟，加入單字本</button><button class="btn primary" data-act="next">會了，下一張</button></div>`;
 }
 const opt = (no, val, label, st, name) => `<label class="${st.v[no] === val ? 'sel' : ''}"><input type="radio" name="q${no}" data-no="${no}" value="${val}" ${st.v[no] === val ? 'checked' : ''} ${st.done ? 'disabled' : ''}> ${name}${label}</label>`;
@@ -108,9 +108,9 @@ function practice(s) {
   <div class="box pass"><h3>${esc(s.title)}</h3>${pass}</div></div>
   <h2 id="pQ">閱讀題（第 ${rng('Q')} 題）</h2><p class="hint">${QI[s.q[0][0]]}</p><div class="box">${P('Q').map(it => { const mc = it.q[0] === 'MC'; return `<div class="q"><div class="stem en"><span class="num">${it.no}</span> ${esc(it.q[1])}</div><div class="opts ${mc ? 'v' : ''}">${mc ? it.q.slice(2, 6).map((o, i) => opt(it.no, L[i], ' ' + esc(o), st, `<b>${L[i]}</b>`)).join('') : Object.entries(QT[it.q[0]]).map(([v, t]) => opt(it.no, v, t, st, '')).join('')}</div>${fb(it, st, res)}</div>`; }).join('')}</div>
   <h2 id="pB">B　句子配對（第 ${rng('B')} 題）</h2><p class="hint">替每個句子選出正確的結尾，有 ${s.ends.length - s.B.length} 個用不到。</p><div class="box">${P('B').map(it => `<div class="q"><div class="stem en"><span class="num">${it.no}</span> ${md(it.b[0])} …</div><div class="opts">${sel(it, s.ends.map((e, i) => [L[i], e]))}</div>${fb(it, st, res)}</div>`).join('')}</div>
-  <h2 id="pC">C　同義替換（第 ${rng('C')} 題）</h2><p class="hint">用本節的單字或片語替換畫底線的部分，必要時調整詞形。</p><div class="box">${P('C').map(it => `<div class="q"><div class="stem en"><span class="num">${it.no}</span> ${md(it.c[0])}</div><div class="opts">${inp(it)}</div>${fb(it, st, res)}</div>`).join('')}</div>
+  <h2 id="pC">C　同義替換（第 ${rng('C')} 題）</h2><p class="hint">哪個說法可以替換畫底線的部分？點選項，或自己打字。</p><div class="box">${P('C').map(it => `<div class="q"><div class="stem en"><span class="num">${it.no}</span> ${md(it.c[0])}</div><div class="opts picks">${it.opts.map(o => `<button class="pick" data-pick="${it.no}" data-v="${esc(o)}" ${dis}>${esc(o)}</button>`).join('')}</div><div class="opts">${inp(it)}</div>${fb(it, st, res)}</div>`).join('')}</div>
   <h2 id="pD">D　詞性變化（第 ${rng('D')} 題）</h2><p class="hint">填入括號內單字的正確形式。</p><div class="box">${P('D').map(it => `<div class="q"><div class="stem en"><span class="num">${it.no}</span> ${esc(it.d[0])}　<b>(${esc(it.d[1])})</b></div><div class="opts">${inp(it)}</div>${fb(it, st, res)}</div>`).join('')}</div>
-  <h2 id="pE">E　翻譯（第 ${rng('E')} 題）</h2><p class="hint">寫完對照參考句，意思正確並用到提示字就算對。</p><div class="box">${P('E').map(it => `<div class="q"><div class="stem"><span class="num">${it.no}</span> ${esc(it.e[0])}　<small>提示：<b>${esc(it.e[1])}</b></small></div><textarea data-no="${it.no}" ${dis} spellcheck="false" aria-label="第 ${it.no} 題翻譯">${esc(st.v[it.no] || '')}</textarea>${st.done ? `<span class="fb">參考句：<span class="en">${esc(it.show)}</span></span><label class="fb"><input type="checkbox" data-self="${it.no}" ${st.over[it.no] ? 'checked' : ''}> 我寫對了</label>` : ''}</div>`).join('')}</div>` + pager(s) + dock(st, list, res) + foot;
+  <h2 id="pE">E　翻譯（第 ${rng('E')} 題）</h2><p class="hint">先看例句怎麼用提示字，再翻譯。寫完對照參考句，意思正確並用到提示字就算對。</p><div class="box">${P('E').map(it => `<div class="q"><div class="stem"><span class="num">${it.no}</span> ${esc(it.e[0])}　<small>提示：<b>${esc(it.e[1])}</b></small></div>${it.eg.map(x => `<p class="eg"><b>例句</b><span class="en">${esc(x)}</span></p>`).join('')}<textarea data-no="${it.no}" ${dis} spellcheck="false" aria-label="第 ${it.no} 題翻譯">${esc(st.v[it.no] || '')}</textarea>${st.done ? `<span class="fb">參考句：<span class="en">${esc(it.show)}</span></span><label class="fb"><input type="checkbox" data-self="${it.no}" ${st.over[it.no] ? 'checked' : ''}> 我寫對了</label>` : ''}</div>`).join('')}</div>` + pager(s) + dock(st, list, res) + foot;
 }
 const PN = { A: 'A<i> 填空</i>', Q: '閱讀<i>題</i>', B: 'B<i> 配對</i>', C: 'C<i> 替換</i>', D: 'D<i> 詞性</i>', E: 'E<i> 翻譯</i>' }; // <i> 在手機上隱藏
 const dock = (st, list) => `<div class="dock"><div class="parts">${list[0].part ? [...new Set(list.map(i => i.part))].map(p => `<button data-go="p${p}" data-p="${p}">${PN[p]}<small></small></button>`).join('') : '<button data-go="app"><span id="cnt"></span></button>'}</div>${st.done ? '' : '<button class="btn time" data-act="timer" id="tm">計時</button><button class="btn primary" data-act="submit">對答案</button>'}</div>`;
@@ -122,6 +122,24 @@ function missed(s, list, res) {
   list.forEach((it, i) => { if (res[it.no] || it.self || it.part === 'Q') return; const t = it.part === 'A' ? s.gaps[i] : it.part === 'B' ? (/\*\*(.+?)\*\*/.exec(it.b[0]) || [])[1] : it.part === 'D' ? it.d[1] : it.key.split(' / ')[0]; const v = t && find(t); if (v) out.add(v[0]); });
   return [...out];
 }
+// 字卡換張：-1 上一張、1 下一張、0 翻面
+const onCards = () => (route[0] === 'v' && route[2] === 'cards') || (route[0] === 'words' && route[1] === 'cards');
+function turn(n) {
+  if (n ? at + n < 0 || at + n > deck.length : !deck[at]) return;
+  if (n) { at += n; flipped = false; } else flipped = !flipped;
+  render(1); const f = document.querySelector('.flash,[data-act=again]'); if (f) f.focus({ preventScroll: true });
+}
+document.addEventListener('keydown', e => {
+  if (!onCards() || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); turn(e.key === 'ArrowLeft' ? -1 : 1); }
+  else if (e.key === ' ' && !e.target.closest('button,a')) { e.preventDefault(); turn(0); }
+});
+let touch = null;
+document.addEventListener('touchstart', e => { touch = onCards() && e.touches.length === 1 && e.target.closest('.flash') ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+document.addEventListener('touchend', e => {
+  if (!touch) return; const x = e.changedTouches[0].clientX - touch[0], y = e.changedTouches[0].clientY - touch[1]; touch = null;
+  if (Math.abs(x) > 50 && Math.abs(x) > Math.abs(y) * 1.5) { e.preventDefault(); turn(x < 0 ? 1 : -1); }
+}, { passive: false });
 let missNow = [];
 function result(st, sc, t, s, list, res) {
   if (!st.done) return '';
@@ -181,6 +199,7 @@ function count() {
   const txt = l => st.done ? `${l.filter(i => res[i.no]).length}/${l.length}` : `${l.filter(has).length}/${l.length}`;
   if (e) e.textContent = (st.done ? '答對 ' : '已作答 ') + txt(c.list);
   document.querySelectorAll('.dock [data-p]').forEach(b => { b.querySelector('small').textContent = txt(c.list.filter(i => i.part === b.dataset.p)); });
+  document.querySelectorAll('.pick').forEach(b => { const on = norm(st.v[b.dataset.pick] || '') === norm(b.dataset.v); b.classList.toggle('sel', on); b.setAttribute('aria-pressed', on); });
   const used = c.list.filter(i => i.part === 'A').map(has); document.querySelectorAll('.bank [data-l]').forEach(x => x.classList.toggle('used', used.includes(x.dataset.l)));
 }
 function stopTimer() { clearInterval(tick); tick = 0; }
@@ -208,13 +227,15 @@ $app.addEventListener('click', e => {
   const d = b.dataset, c = cur();
   if (d.say) return say(d.say);
   if (d.star) { if (db.star[d.star]) delete db.star[d.star]; else db.star[d.star] = 1; b.setAttribute('aria-pressed', !!db.star[d.star]); toast(db.star[d.star] ? '已加入單字本' : '已從單字本移除'); return save(); }
+  if (d.pick) { const e = $app.querySelector(`.ans[data-no="${d.pick}"]`); e.value = d.v; state(c.k).v[d.pick] = d.v; save(); count(); return; }
   if (d.go) { document.getElementById(d.go).scrollIntoView(); return; }
   if (d.hide) { hide = hide === d.hide ? '' : d.hide; return render(1); }
   if (d.over) { state(c.k).over[d.over] = true; rescore(c); return render(1); }
   switch (d.act) {
-    case 'flip': flipped = !flipped; return render(1);
+    case 'flip': return turn(0);
+    case 'prev': return turn(-1);
     case 'hard': db.star[deck[at][0]] = 1; save(); toast('已加入單字本'); // falls through
-    case 'next': at++; flipped = false; return render(1);
+    case 'next': return turn(1);
     case 'keep': missNow.forEach(w => { db.star[w] = 1; }); save(); toast(`已加入 ${missNow.length} 個字`); return render(1);
     case 'again': deck = []; return render(1);
     case 'submit': {
