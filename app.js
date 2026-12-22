@@ -8,6 +8,10 @@ const md = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/&lt;(\/?)
 // ── 進度：只存在這台裝置的瀏覽器 ──
 let db = { ans: {}, score: {}, star: {}, rw: {} };
 try { db = { ...db, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
+if (!db.b2) { // 2026-12 B 題由句子配對改成選字義：清掉舊的 B 答案，其他作答與成績保留
+  Object.keys(db.ans).forEach(k => { const s = secs.find(x => id(x) === k), a = db.ans[k]; if (!s || !a.v) return; const from = s.gapans.length + s.q.length; for (let n = from + 1; n <= from + 6; n++) { delete a.v[n]; if (a.over) delete a.over[n]; } a.done = false; });
+  db.b2 = 1;
+}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} };
 const good = k => db.score[k] && db.score[k].s / db.score[k].t >= .8;
 const tag = k => { const x = db.score[k]; return x ? `<em class="${good(k) ? 'good' : ''}">${x.s} / ${x.t}</em>` : ''; };
@@ -27,7 +31,7 @@ function items(s) {
   const out = [], add = o => out.push({ no: out.length + 1, ...o });
   s.gapans.forEach((a, i) => add({ part: 'A', key: a, show: `${a} ${s.gaps[i]}`, swap: s.swap.includes(i + 1) ? s.swap.map(n => s.gapans[n - 1]) : null }));
   s.q.forEach(q => { const mc = q[0] === 'MC'; add({ part: 'Q', q, key: q[mc ? 6 : 2], show: mc ? q[6] : QT[q[0]][q[2]], why: q[mc ? 7 : 3] }); });
-  s.B.forEach((b, i) => add({ part: 'B', b, key: s.bans[i], show: `${s.bans[i]} ${b[1]}` }));
+  s.bm.forEach(b => add({ part: 'B', b, key: b[2], show: `${b[2]} ${b[1]['ABCD'.indexOf(b[2])]}` }));
   s.C.forEach((c, i) => add({ part: 'C', c, opts: s.copt[i], key: c[1], show: c[1], text: 1 }));
   s.D.forEach(d => add({ part: 'D', d, key: d[2], show: d[2], text: 1 }));
   s.E.forEach((e, i) => add({ part: 'E', e, eg: s.eex[i], show: e[2], self: 1 }));
@@ -107,12 +111,12 @@ function practice(s) {
   return head(s, 'do') + result(st, sc, auto.length, s, list, res) + `<div class="partA"><h2 id="pA">A　短文填空（第 ${rng('A')} 題）</h2><p class="hint">從字庫選出適合的字。每個選項只用一次，有 ${s.bank.length - s.gaps.length} 個用不到。</p><div class="bank">${bank.map(([l, w]) => `<span data-l="${l}"><b>${l}</b> ${esc(w)}</span>`).join('')}</div>
   <div class="box pass"><h3>${esc(s.title)}</h3>${pass}</div></div>
   <h2 id="pQ">閱讀題（第 ${rng('Q')} 題）</h2><p class="hint">${QI[s.q[0][0]]}</p><div class="box">${P('Q').map(it => { const mc = it.q[0] === 'MC'; return `<div class="q"><div class="stem en"><span class="num">${it.no}</span> ${esc(it.q[1])}</div><div class="opts ${mc ? 'v' : ''}">${mc ? it.q.slice(2, 6).map((o, i) => opt(it.no, L[i], ' ' + esc(o), st, `<b>${L[i]}</b>`)).join('') : Object.entries(QT[it.q[0]]).map(([v, t]) => opt(it.no, v, t, st, '')).join('')}</div>${fb(it, st, res)}</div>`; }).join('')}</div>
-  <h2 id="pB">B　句子配對（第 ${rng('B')} 題）</h2><p class="hint">替每個句子選出正確的結尾，有 ${s.ends.length - s.B.length} 個用不到。</p><div class="box">${P('B').map(it => `<div class="q"><div class="stem en"><span class="num">${it.no}</span> ${md(it.b[0])} …</div><div class="opts">${sel(it, s.ends.map((e, i) => [L[i], e]))}</div>${fb(it, st, res)}</div>`).join('')}</div>
+  <h2 id="pB">B　單字意思（第 ${rng('B')} 題）</h2><p class="hint">看整句的意思，選出粗體字的英文解釋。</p><div class="box">${P('B').map(it => `<div class="q"><div class="stem en"><span class="num">${it.no}</span> ${md(it.b[0])}</div><div class="opts v">${it.b[1].map((o, i) => opt(it.no, L[i], ' ' + esc(o), st, `<b>${L[i]}</b>`)).join('')}</div>${fb(it, st, res)}</div>`).join('')}</div>
   <h2 id="pC">C　同義替換（第 ${rng('C')} 題）</h2><p class="hint">哪個說法可以替換畫底線的部分？點選項，或自己打字。</p><div class="box">${P('C').map(it => `<div class="q"><div class="stem en"><span class="num">${it.no}</span> ${md(it.c[0])}</div><div class="opts picks">${it.opts.map(o => `<button class="pick" data-pick="${it.no}" data-v="${esc(o)}" ${dis}>${esc(o)}</button>`).join('')}</div><div class="opts">${inp(it)}</div>${fb(it, st, res)}</div>`).join('')}</div>
   <h2 id="pD">D　詞性變化（第 ${rng('D')} 題）</h2><p class="hint">填入括號內單字的正確形式。</p><div class="box">${P('D').map(it => `<div class="q"><div class="stem en"><span class="num">${it.no}</span> ${esc(it.d[0])}　<b>(${esc(it.d[1])})</b></div><div class="opts">${inp(it)}</div>${fb(it, st, res)}</div>`).join('')}</div>
   <h2 id="pE">E　翻譯（第 ${rng('E')} 題）</h2><p class="hint">先看例句怎麼用提示字，再翻譯。寫完對照參考句，意思正確並用到提示字就算對。</p><div class="box">${P('E').map(it => `<div class="q"><div class="stem"><span class="num">${it.no}</span> ${esc(it.e[0])}　<small>提示：<b>${esc(it.e[1])}</b></small></div>${it.eg.map(x => `<p class="eg"><b>例句</b><span class="en">${esc(x)}</span></p>`).join('')}<textarea data-no="${it.no}" ${dis} spellcheck="false" aria-label="第 ${it.no} 題翻譯">${esc(st.v[it.no] || '')}</textarea>${st.done ? `<span class="fb">參考句：<span class="en">${esc(it.show)}</span></span><label class="fb"><input type="checkbox" data-self="${it.no}" ${st.over[it.no] ? 'checked' : ''}> 我寫對了</label>` : ''}</div>`).join('')}</div>` + pager(s) + dock(st, list, res) + foot;
 }
-const PN = { A: 'A<i> 填空</i>', Q: '閱讀<i>題</i>', B: 'B<i> 配對</i>', C: 'C<i> 替換</i>', D: 'D<i> 詞性</i>', E: 'E<i> 翻譯</i>' }; // <i> 在手機上隱藏
+const PN = { A: 'A<i> 填空</i>', Q: '閱讀<i>題</i>', B: 'B<i> 字義</i>', C: 'C<i> 替換</i>', D: 'D<i> 詞性</i>', E: 'E<i> 翻譯</i>' }; // <i> 在手機上隱藏
 const dock = (st, list) => `<div class="dock"><div class="parts">${list[0].part ? [...new Set(list.map(i => i.part))].map(p => `<button data-go="p${p}" data-p="${p}">${PN[p]}<small></small></button>`).join('') : '<button data-go="app"><span id="cnt"></span></button>'}</div>${st.done ? '' : '<button class="btn time" data-act="timer" id="tm">計時</button><button class="btn primary" data-act="submit">對答案</button>'}</div>`;
 // 錯題對應到本節的詞條，方便一次加入單字本
 function missed(s, list, res) {
@@ -257,7 +261,7 @@ $app.addEventListener('click', e => {
       if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => toast('已複製，可以貼給老師'), byHand); else byHand();
       return;
     }
-    case 'reset': if (confirm('要清除這台裝置上的所有作答、成績和單字本嗎？無法復原。')) { db = { ans: {}, score: {}, star: {}, rw: {} }; save(); render(); }
+    case 'reset': if (confirm('要清除這台裝置上的所有作答、成績和單字本嗎？無法復原。')) { db = { ans: {}, score: {}, star: {}, rw: {}, b2: 1 }; save(); render(); }
   }
 });
 addEventListener('hashchange', () => { document.querySelectorAll('.toast').forEach(x => x.remove()); stopTimer(); left = 0; hide = ''; deck = []; render(); });
