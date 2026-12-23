@@ -5,14 +5,25 @@ const L = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', id = s => `${s.r}.${s.n}`, byId = Object
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const md = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/&lt;(\/?)u&gt;/g, '<$1u>');
 
-// ── 進度：只存在這台裝置的瀏覽器 ──
+// ── 專屬連結 ?s=代碼：記住後從網址列拿掉，免得學生把帶代碼的網址轉給別人 ──
+const CFG = window.SYNC || '', ME = (() => {
+  const q = new URLSearchParams(location.search).get('s'), ok = c => /^s[0-9a-f]{23}$/.test(c || '');
+  try { if (CFG && ok(q)) localStorage.setItem(KEY + ':me', q); if (q !== null) history.replaceState(null, '', location.pathname + location.hash); const c = localStorage.getItem(KEY + ':me'); return CFG && ok(c) ? c : ''; } catch { return ''; }
+})();
+const SKEY = ME ? `${KEY}:${ME}` : KEY;
+// ── 進度：存在這台裝置的瀏覽器；用專屬連結時另由 sync.js 存到雲端 ──
 let db = { ans: {}, score: {}, star: {}, rw: {} };
-try { db = { ...db, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
-if (!db.b2) { // 2026-12 B 題由句子配對改成選字義：清掉舊的 B 答案，其他作答與成績保留
-  Object.keys(db.ans).forEach(k => { const s = secs.find(x => id(x) === k), a = db.ans[k]; if (!s || !a.v) return; const from = s.gapans.length + s.q.length; for (let n = from + 1; n <= from + 6; n++) { delete a.v[n]; if (a.over) delete a.over[n]; } a.done = false; });
-  db.b2 = 1;
-}
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} };
+try { db = { ...db, ...JSON.parse(localStorage.getItem(SKEY) || '{}') }; } catch {}
+const fix = db => {
+  if (!db.b2) { // 2026-12 B 題由句子配對改成選字義：清掉舊的 B 答案，其他作答與成績保留
+    Object.keys(db.ans).forEach(k => { const s = secs.find(x => id(x) === k), a = db.ans[k]; if (!s || !a.v) return; const from = s.gapans.length + s.q.length; for (let n = from + 1; n <= from + 6; n++) { delete a.v[n]; if (a.over) delete a.over[n]; } a.done = false; });
+    db.b2 = 1;
+  }
+  return db;
+};
+fix(db);
+const store = () => { try { localStorage.setItem(SKEY, JSON.stringify(db)); } catch {} };
+const save = () => { store(); if (window.onSave) window.onSave(); };
 const good = k => db.score[k] && db.score[k].s / db.score[k].t >= .8;
 const tag = k => { const x = db.score[k]; return x ? `<em class="${good(k) ? 'good' : ''}">${x.s} / ${x.t}</em>` : ''; };
 const canSpeak = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
@@ -51,7 +62,7 @@ function mark(list, st) {
 const state = k => db.ans[k] || (db.ans[k] = { v: {}, over: {}, done: false });
 
 // ── 頁面 ──
-const foot = `<footer>作答和進度只存在這台裝置的瀏覽器，換裝置不會同步。範文是教學示範，未經官方評分。</footer>`;
+const foot = `<footer>${ME ? '你的作答、成績和單字本會存到老師的試算表，只有你和老師看得到。換裝置時，用專屬連結打開就能接著做。' : '作答和進度只存在這台裝置的瀏覽器，換裝置不會同步。'}範文是教學示範，未經官方評分。</footer>`;
 const RW = [['reading', '閱讀'], ['task1', 'Task 1'], ['task2', 'Task 2']], did = (r, k) => !!(db.rw[r] && db.rw[r][k]);
 const searchBox = `<input class="search" type="search" id="find" placeholder="查單字：輸入英文或中文" aria-label="查單字" autocomplete="off" autocapitalize="off" spellcheck="false"><div id="found"></div>`;
 function home() {
@@ -67,7 +78,7 @@ function home() {
   <div class="row">${nx ? `<a class="btn primary" href="#/v/${id(nx)}">${any ? '繼續' : '從這裡開始'}：${id(nx)} ${esc(nx.zh)}</a>` : ''}</div>${searchBox}
   <div class="sheet"><table><thead><tr><th></th><th>主題</th><th>字彙（第 1–4 節）</th><th>閱讀與寫作</th></tr></thead><tbody>${rows}</tbody></table>
   <div class="legend"><span><i></i>還沒做</span><span><i class="part"></i>答對不到八成</span><span><i class="full"></i>完成</span></div></div>
-  <div class="row"><button class="btn" data-act="copy">複製成績給老師</button><button class="btn quiet" data-act="reset">清除所有紀錄</button></div>${foot}`;
+  <div class="row"><button class="btn" data-act="copy">複製成績給老師</button>${ME ? '<button class="btn" data-act="mylink">複製我的專屬連結</button><button class="btn quiet" data-act="logout">從這台裝置登出</button>' : '<button class="btn quiet" data-act="reset">清除所有紀錄</button>'}</div>${foot}`;
 }
 function vocabHome() {
   let h = `<h1>核心字彙 1300</h1><p class="lede">每節先看字表，再翻字卡，最後做練習。第 2 節是同一回閱讀文章的難字，請在閱讀前學完。</p>${searchBox}`;
@@ -186,7 +197,8 @@ function rw(r, k) {
 }
 
 // ── 路由與事件 ──
-let route = [], left = 0, tick;
+let route = [], left = 0, tick, lastAct = 0;
+const spend = st => { const n = Date.now(); if (lastAct) st.sec = Math.round((st.sec || 0) + Math.min(n - lastAct, 3e5) / 1000); lastAct = n; }; // 約略用時：停手超過 5 分鐘不計
 function render(keep) {
   const y = scrollY; route = location.hash.replace(/^#\/?/, '').split('/');
   const [a, b, c] = route; let h;
@@ -197,7 +209,7 @@ function render(keep) {
   else if (a === 'rw' && guide[b - 1]) h = rw(+b, ['task1', 'task2'].includes(c) ? c : 'reading');
   else if (a === 'rw') h = rwHome();
   else h = home();
-  $app.innerHTML = h; count();
+  $app.innerHTML = h; count(); if (!keep) lastAct = Date.now();
   document.title = (document.querySelector('h1') ? document.querySelector('h1').textContent.trim() + '｜' : '') + 'IELTS 衝刺手冊';
   document.querySelectorAll('.bar nav a').forEach(x => x.classList.toggle('on', x.hash === '#/' + ({ v: 'vocab', test: 'vocab' }[a] || a)));
   if (keep) scrollTo(0, y); else { scrollTo(0, 0); $app.focus({ preventScroll: true }); }
@@ -213,7 +225,7 @@ function count() {
 }
 function stopTimer() { clearInterval(tick); tick = 0; }
 function rescore(c) { const st = state(c.k), res = mark(c.list, st), auto = c.list.filter(i => !i.self); db.score[c.k] = { s: auto.filter(i => res[i.no]).length, t: auto.length }; save(); }
-const onInput = e => { const n = e.target.dataset.no, c = cur(); if (!n || !c) return; state(c.k).v[n] = e.target.value; if (e.target.type === 'radio') document.querySelectorAll(`[name=q${n}]`).forEach(x => x.parentNode.classList.toggle('sel', x.checked)); save(); count(); };
+const onInput = e => { const n = e.target.dataset.no, c = cur(); if (!n || !c) return; spend(state(c.k)); state(c.k).v[n] = e.target.value; if (e.target.type === 'radio') document.querySelectorAll(`[name=q${n}]`).forEach(x => x.parentNode.classList.toggle('sel', x.checked)); save(); count(); };
 const find = q => {
   const box = document.getElementById('found'), k = q.trim().toLowerCase(); if (!k) { box.innerHTML = ''; return; }
   const hit = []; secs.forEach(s => s.vocab.forEach(v => { if (v[0].toLowerCase().includes(k) || v[2].includes(q.trim())) hit.push([v, id(s)]); }));
@@ -249,9 +261,9 @@ $app.addEventListener('click', e => {
     case 'submit': {
       const st = state(c.k), miss = c.list.filter(i => !(st.v[i.no] || '').trim()).length;
       if (miss && !confirm(`還有 ${miss} 題沒有作答，要直接對答案嗎？`)) return;
-      stopTimer(); st.done = true; rescore(c); return render();
+      stopTimer(); spend(st); st.done = true; rescore(c); if (window.onSubmit) window.onSubmit(c, st, mark(c.list, st)); return render();
     }
-    case 'redo-wrong': { const st = state(c.k), res = mark(c.list, st); c.list.forEach(i => { if (!i.self && !res[i.no]) delete st.v[i.no]; }); st.done = false; save(); return render(); }
+    case 'redo-wrong': { const st = state(c.k), res = mark(c.list, st); c.list.forEach(i => { if (!i.self && !res[i.no]) delete st.v[i.no]; }); st.done = false; st.sec = 0; save(); return render(); }
     case 'redo': db.ans[c.k] = { v: {}, over: {}, done: false }; save(); return render();
     case 'timer': {
       if (tick) { stopTimer(); b.textContent = '繼續'; return; }
@@ -265,6 +277,8 @@ $app.addEventListener('click', e => {
       if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => toast('已複製，可以貼給老師'), byHand); else byHand();
       return;
     }
+    case 'mylink': { const u = window.myLink(), byHand = () => prompt('請手動複製：', u); if (navigator.clipboard) navigator.clipboard.writeText(u).then(() => toast('已複製。這條連結只給你自己用'), byHand); else byHand(); return; }
+    case 'logout': return window.logout();
     case 'reset': if (confirm('要清除這台裝置上的所有作答、成績和單字本嗎？無法復原。')) { db = { ans: {}, score: {}, star: {}, rw: {}, b2: 1 }; save(); render(); }
   }
 });
