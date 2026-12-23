@@ -22,7 +22,7 @@ let toastT; const toast = m => { document.querySelectorAll('.toast').forEach(x =
 const ICON = { say: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>', star: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17l-6-4.5-6 4.5z"/></svg>' };
 
 // ── 對答案 ──
-const norm = s => s.toLowerCase().replace(/[’‘]/g, "'").replace(/[‐‑–-]/g, ' ').replace(/[.,!?]+$/, '').replace(/\s+/g, ' ').trim();
+const norm = s => s.toLowerCase().replace(/[’‘]/g, "'").replace(/[‐‑–-]/g, ' ').replace(/[.,!?]+$/, '').replace(/iz(e|ed|es|er|ers|ing|ation|ations|able)\b/g, 'is$1').replace(/\s+/g, ' ').trim();
 const accepts = key => key.split(' / ').flatMap(k => { const inner = [...k.matchAll(/\(([^)]+)\)/g)].map(m => m[1]).filter(x => /^[A-Z]{2,}$/.test(x)); return [k, k.replace(/\([^)]*\)/g, ' '), k.replace(/[()]/g, ''), ...inner]; }).map(norm);
 const QT = { TF: { T: 'TRUE', F: 'FALSE', NG: 'NOT GIVEN' }, YN: { Y: 'YES', N: 'NO', NG: 'NOT GIVEN' }, PM: { A: 'A', B: 'B', C: 'C' } };
 const QI = { TF: 'Do the statements agree with the information in the text? Write TRUE, FALSE or NOT GIVEN.', YN: 'Do the statements agree with the views of the writer? Write YES, NO or NOT GIVEN.', PM: 'Which paragraph contains the following information?（同一段可重複選）', MC: 'Choose the correct letter, A, B, C or D.' };
@@ -33,7 +33,7 @@ function items(s) {
   s.q.forEach(q => { const mc = q[0] === 'MC'; add({ part: 'Q', q, key: q[mc ? 6 : 2], show: mc ? q[6] : QT[q[0]][q[2]], why: q[mc ? 7 : 3] }); });
   s.bm.forEach(b => add({ part: 'B', b, key: b[2], show: `${b[2]} ${b[1]['ABCD'.indexOf(b[2])]}` }));
   s.C.forEach((c, i) => add({ part: 'C', c, opts: s.copt[i], key: c[1], show: c[1], text: 1 }));
-  s.D.forEach(d => add({ part: 'D', d, key: d[2], show: d[2], text: 1 }));
+  s.D.forEach(d => add({ part: 'D', d, key: [d[2], ...(d[3] || []).map(x => x.replace('*', ''))].join(' / '), show: d[2], also: (d[3] || []).filter(x => x[0] !== '*'), text: 1 }));
   s.E.forEach((e, i) => add({ part: 'E', e, eg: s.eex[i], show: e[2], self: 1 }));
   return out;
 }
@@ -44,7 +44,7 @@ function mark(list, st) {
     if (it.self) { res[it.no] = !!st.over[it.no]; continue; }
     let ok = it.text ? accepts(it.key).includes(norm(v)) : v === it.key;
     if (it.swap && it.swap.includes(v)) { ok = !seen[v]; seen[v] = 1; }
-    res[it.no] = ok && !!v || !!st.over[it.no];
+    res[it.no] = ok && !!v;
   }
   return res;
 }
@@ -98,7 +98,12 @@ const opt = (no, val, label, st, name) => `<label class="${st.v[no] === val ? 's
 function fb(it, st, res, inline) {
   if (!st.done || it.self) return '';
   const ok = res[it.no];
-  return `<span class="fb ${inline ? 'i' : ''} ${ok ? 'ok' : 'no'}">${ok ? '✓' : '✗ 答案：'}${ok && !it.text ? '' : ` ${esc(it.show)}`}${it.why ? `　<span class="why">${esc(it.why)}</span>` : ''}</span>${it.text && !ok && st.v[it.no] ? `<button class="btn" data-over="${it.no}">我的寫法也正確</button>` : ''}`;
+  const also = it.also || []; let msg = ok ? '✓' : `✗ 答案： ${esc(it.show)}`;
+  if (it.text) { // D 題：寫法不只一種，列出其他也算對的；寫了少見的寫法就提醒常用的
+    if (!ok && also.length) msg += `　<span class="why">也可以寫：${esc(also.join('、'))}</span>`;
+    if (ok) msg += ` ${esc(st.v[it.no].trim())}` + (accepts(it.show).includes(norm(st.v[it.no])) ? '' : `　<span class="why">也對；較常用：${esc(it.show)}</span>`);
+  }
+  return `<span class="fb ${inline ? 'i' : ''} ${ok ? 'ok' : 'no'}">${msg}${it.why ? `　<span class="why">${esc(it.why)}</span>` : ''}</span>`;
 }
 const cls = (it, st, res) => st.done ? (res[it.no] ? 'good-b' : 'bad-b') : '';
 function practice(s) {
@@ -234,7 +239,6 @@ $app.addEventListener('click', e => {
   if (d.pick) { const e = $app.querySelector(`.ans[data-no="${d.pick}"]`); e.value = d.v; state(c.k).v[d.pick] = d.v; save(); count(); return; }
   if (d.go) { document.getElementById(d.go).scrollIntoView(); return; }
   if (d.hide) { hide = hide === d.hide ? '' : d.hide; return render(1); }
-  if (d.over) { state(c.k).over[d.over] = true; rescore(c); return render(1); }
   switch (d.act) {
     case 'flip': return turn(0);
     case 'prev': return turn(-1);
